@@ -3,8 +3,11 @@ package com.alibaba.ttl3.internal.util;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.ConcurrentMap;
 
 
@@ -42,6 +45,14 @@ public final class Utils {
      */
     public static <K, V> HashMap<K, V> newHashMap(int expectedSize) {
         return new HashMap<>(computeMapInitialCapacity(expectedSize), DEFAULT_LOAD_FACTOR);
+    }
+
+    /**
+     * Allocate an identity map for a snapshot, or reuse the immutable empty map
+     * when there are no entries to copy.
+     */
+    public static <K, V> Map<K, V> newIdentitySnapshot(int size) {
+        return size == 0 ? Collections.emptyMap() : new IdentityHashMap<>(size);
     }
 
     /**

@@ -4,13 +4,12 @@ import com.alibaba.ttl3.TransmittableThreadLocal;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
-import java.util.HashMap;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.function.UnaryOperator;
 import java.util.logging.Logger;
 
-import static com.alibaba.ttl3.internal.util.Utils.newHashMap;
+import static com.alibaba.ttl3.internal.util.Utils.newIdentitySnapshot;
 
 /**
  * {@code ThreadLocalTransmitRegistry}, {@code ThreadLocal} transmit integration.
@@ -139,14 +138,15 @@ public final class ThreadLocalTransmitRegistry {
     }
 
 
-    private static class ThreadLocalTransmittee implements Transmittee<HashMap<ThreadLocal<Object>, Object>, HashMap<ThreadLocal<Object>, Object>> {
+    private static class ThreadLocalTransmittee implements Transmittee<Map<ThreadLocal<Object>, Object>, Map<ThreadLocal<Object>, Object>> {
         private static final Object threadLocalClearMark = new Object();
 
         @NonNull
         @Override
-        public HashMap<ThreadLocal<Object>, Object> capture() {
-            final HashMap<ThreadLocal<Object>, Object> threadLocal2Value = newHashMap(threadLocalHolder.size());
-            for (Map.Entry<ThreadLocal<Object>, UnaryOperator<Object>> entry : threadLocalHolder.entrySet()) {
+        public Map<ThreadLocal<Object>, Object> capture() {
+            final Map<ThreadLocal<Object>, UnaryOperator<Object>> holder = threadLocalHolder;
+            final Map<ThreadLocal<Object>, Object> threadLocal2Value = newIdentitySnapshot(holder.size());
+            for (Map.Entry<ThreadLocal<Object>, UnaryOperator<Object>> entry : holder.entrySet()) {
                 final ThreadLocal<Object> threadLocal = entry.getKey();
                 final UnaryOperator<Object> generator = entry.getValue();
 
@@ -157,28 +157,26 @@ public final class ThreadLocalTransmitRegistry {
 
         @NonNull
         @Override
-        public HashMap<ThreadLocal<Object>, Object> replay(@NonNull HashMap<ThreadLocal<Object>, Object> captured) {
-            final HashMap<ThreadLocal<Object>, Object> backup = newHashMap(captured.size());
+        public Map<ThreadLocal<Object>, Object> replay(@NonNull Map<ThreadLocal<Object>, Object> captured) {
+            final Map<ThreadLocal<Object>, Object> backup = newIdentitySnapshot(captured.size());
 
-            for (Map.Entry<ThreadLocal<Object>, Object> entry : captured.entrySet()) {
-                final ThreadLocal<Object> threadLocal = entry.getKey();
+            captured.forEach((threadLocal, value) -> {
                 backup.put(threadLocal, threadLocal.get());
 
-                final Object value = entry.getValue();
                 if (value == threadLocalClearMark) threadLocal.remove();
                 else threadLocal.set(value);
-            }
+            });
 
             return backup;
         }
 
         @NonNull
         @Override
-        public HashMap<ThreadLocal<Object>, Object> clear() {
-            final HashMap<ThreadLocal<Object>, Object> threadLocal2Value = newHashMap(threadLocalHolder.size());
+        public Map<ThreadLocal<Object>, Object> clear() {
+            final Map<ThreadLocal<Object>, UnaryOperator<Object>> holder = threadLocalHolder;
+            final Map<ThreadLocal<Object>, Object> threadLocal2Value = newIdentitySnapshot(holder.size());
 
-            for (Map.Entry<ThreadLocal<Object>, UnaryOperator<Object>> entry : threadLocalHolder.entrySet()) {
-                final ThreadLocal<Object> threadLocal = entry.getKey();
+            for (ThreadLocal<Object> threadLocal : holder.keySet()) {
                 threadLocal2Value.put(threadLocal, threadLocalClearMark);
             }
 
@@ -186,11 +184,8 @@ public final class ThreadLocalTransmitRegistry {
         }
 
         @Override
-        public void restore(@NonNull HashMap<ThreadLocal<Object>, Object> backup) {
-            for (Map.Entry<ThreadLocal<Object>, Object> entry : backup.entrySet()) {
-                final ThreadLocal<Object> threadLocal = entry.getKey();
-                threadLocal.set(entry.getValue());
-            }
+        public void restore(@NonNull Map<ThreadLocal<Object>, Object> backup) {
+            backup.forEach(ThreadLocal::set);
         }
     }
 

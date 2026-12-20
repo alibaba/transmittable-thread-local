@@ -6,14 +6,14 @@ import com.alibaba.ttl3.transmitter.TransmitteeRegistry;
 import edu.umd.cs.findbugs.annotations.NonNull;
 
 import javax.annotation.ParametersAreNonnullByDefault;
-import java.util.HashMap;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
-import static com.alibaba.ttl3.internal.util.Utils.newHashMap;
+import static com.alibaba.ttl3.internal.util.Utils.newIdentitySnapshot;
 
 /**
  * {@link TransmittableThreadLocal}({@code TTL}) can transmit the value from the thread of submitting task
@@ -329,11 +329,11 @@ public class TransmittableThreadLocal<T> extends InheritableThreadLocal<T> {
     }
 
 
-    private static class TtlTransmittee implements Transmittee<HashMap<TransmittableThreadLocal<Object>, Object>, HashMap<TransmittableThreadLocal<Object>, Object>> {
+    private static class TtlTransmittee implements Transmittee<Map<TransmittableThreadLocal<Object>, Object>, Map<TransmittableThreadLocal<Object>, Object>> {
         @NonNull
         @Override
-        public HashMap<TransmittableThreadLocal<Object>, Object> capture() {
-            final HashMap<TransmittableThreadLocal<Object>, Object> ttl2Value = newHashMap(holder.get().size());
+        public Map<TransmittableThreadLocal<Object>, Object> capture() {
+            final Map<TransmittableThreadLocal<Object>, Object> ttl2Value = newIdentitySnapshot(holder.get().size());
             for (TransmittableThreadLocal<Object> threadLocal : holder.get().keySet()) {
                 ttl2Value.put(threadLocal, threadLocal.getTransmitteeValue());
             }
@@ -342,8 +342,8 @@ public class TransmittableThreadLocal<T> extends InheritableThreadLocal<T> {
 
         @NonNull
         @Override
-        public HashMap<TransmittableThreadLocal<Object>, Object> replay(@NonNull HashMap<TransmittableThreadLocal<Object>, Object> captured) {
-            final HashMap<TransmittableThreadLocal<Object>, Object> backup = newHashMap(holder.get().size());
+        public Map<TransmittableThreadLocal<Object>, Object> replay(@NonNull Map<TransmittableThreadLocal<Object>, Object> captured) {
+            final Map<TransmittableThreadLocal<Object>, Object> backup = newIdentitySnapshot(holder.get().size());
 
             for (final Iterator<TransmittableThreadLocal<Object>> iterator = holder.get().keySet().iterator(); iterator.hasNext(); ) {
                 TransmittableThreadLocal<Object> threadLocal = iterator.next();
@@ -360,19 +360,19 @@ public class TransmittableThreadLocal<T> extends InheritableThreadLocal<T> {
             }
 
             // set TTL values to captured
-            setTtlValuesTo(captured);
+            captured.forEach(TransmittableThreadLocal::set);
 
             return backup;
         }
 
         @NonNull
         @Override
-        public HashMap<TransmittableThreadLocal<Object>, Object> clear() {
-            return replay(newHashMap(0));
+        public Map<TransmittableThreadLocal<Object>, Object> clear() {
+            return replay(Collections.emptyMap());
         }
 
         @Override
-        public void restore(@NonNull HashMap<TransmittableThreadLocal<Object>, Object> backup) {
+        public void restore(@NonNull Map<TransmittableThreadLocal<Object>, Object> backup) {
             for (final Iterator<TransmittableThreadLocal<Object>> iterator = holder.get().keySet().iterator(); iterator.hasNext(); ) {
                 TransmittableThreadLocal<Object> threadLocal = iterator.next();
 
@@ -385,14 +385,7 @@ public class TransmittableThreadLocal<T> extends InheritableThreadLocal<T> {
             }
 
             // restore TTL values
-            setTtlValuesTo(backup);
-        }
-
-        private static void setTtlValuesTo(@NonNull HashMap<TransmittableThreadLocal<Object>, Object> ttlValues) {
-            for (Map.Entry<TransmittableThreadLocal<Object>, Object> entry : ttlValues.entrySet()) {
-                TransmittableThreadLocal<Object> threadLocal = entry.getKey();
-                threadLocal.set(entry.getValue());
-            }
+            backup.forEach(TransmittableThreadLocal::set);
         }
     }
 
