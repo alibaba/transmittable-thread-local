@@ -3,9 +3,7 @@ package com.alibaba.crr.composite;
 import com.alibaba.crr.TransmitCallback;
 import edu.umd.cs.findbugs.annotations.NonNull;
 
-import java.util.HashSet;
-import java.util.Set;
-import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.Arrays;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -20,10 +18,13 @@ import static com.alibaba.ttl3.internal.util.Utils.propagateIfFatal;
 public final class CompositeTransmitCallback {
     private static final Logger logger = Logger.getLogger(CompositeTransmitCallback.class.getName());
 
-    private final Set<TransmitCallback> registeredTransmitCallbackSet = new CopyOnWriteArraySet<>();
+    private final Object registrationLock = new Object();
+    // Publish a new array on each change. A backup retains the array seen by
+    // beforeReplay through afterRestore, even if a callback unregisters itself.
+    private volatile TransmitCallback[] snapshot = new TransmitCallback[0];
 
     Object beforeReplay() {
-        Set<TransmitCallback> callbacks = new HashSet<>(registeredTransmitCallbackSet);
+        final TransmitCallback[] callbacks = snapshot;
         for (TransmitCallback cb : callbacks) {
             try {
                 cb.beforeReplay();
@@ -39,9 +40,7 @@ public final class CompositeTransmitCallback {
     }
 
     Object afterReplay(Object data) {
-        @SuppressWarnings("unchecked")
-        Set<TransmitCallback> callbacks = (Set<TransmitCallback>) data;
-        for (TransmitCallback cb : callbacks) {
+        for (TransmitCallback cb : (TransmitCallback[]) data) {
             try {
                 cb.afterReplay();
             } catch (Throwable t) {
@@ -56,9 +55,7 @@ public final class CompositeTransmitCallback {
     }
 
     Object beforeRestore(Object data) {
-        @SuppressWarnings("unchecked")
-        Set<TransmitCallback> callbacks = (Set<TransmitCallback>) data;
-        for (TransmitCallback cb : callbacks) {
+        for (TransmitCallback cb : (TransmitCallback[]) data) {
             try {
                 cb.beforeRestore();
             } catch (Throwable t) {
@@ -73,9 +70,7 @@ public final class CompositeTransmitCallback {
     }
 
     void afterRestore(Object data) {
-        @SuppressWarnings("unchecked")
-        Set<TransmitCallback> callbacks = (Set<TransmitCallback>) data;
-        for (TransmitCallback cb : callbacks) {
+        for (TransmitCallback cb : (TransmitCallback[]) data) {
             try {
                 cb.afterRestore();
             } catch (Throwable t) {
@@ -96,7 +91,14 @@ public final class CompositeTransmitCallback {
      * @see #unregisterCallback(TransmitCallback)
      */
     public boolean registerCallback(@NonNull TransmitCallback callback) {
-        return registeredTransmitCallbackSet.add(callback);
+        synchronized (registrationLock) {
+            final TransmitCallback[] current = snapshot;
+            if (Arrays.asList(current).contains(callback)) return false;
+            final TransmitCallback[] next = Arrays.copyOf(current, current.length + 1);
+            next[current.length] = callback;
+            snapshot = next;
+            return true;
+        }
     }
 
     /**
@@ -106,6 +108,15 @@ public final class CompositeTransmitCallback {
      * @see #registerCallback(TransmitCallback)
      */
     public boolean unregisterCallback(@NonNull TransmitCallback callback) {
-        return registeredTransmitCallbackSet.remove(callback);
+        synchronized (registrationLock) {
+            final TransmitCallback[] current = snapshot;
+            final int index = Arrays.asList(current).indexOf(callback);
+            if (index < 0) return false;
+            final TransmitCallback[] next = new TransmitCallback[current.length - 1];
+            System.arraycopy(current, 0, next, 0, index);
+            System.arraycopy(current, index + 1, next, index, next.length - index);
+            snapshot = next;
+            return true;
+        }
     }
 }
